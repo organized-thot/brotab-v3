@@ -2,11 +2,23 @@
 On startup, connect to the "brotab_mediator" app.
 */
 
-//const GET_WORDS_SCRIPT = '[...new Set(document.body.innerText.match(/\\w+/g))].sort().join("\\n");';
-const GET_WORDS_SCRIPT = '[...new Set(document.documentElement.innerText.match(#match_regex#))].sort().join(#join_with#);';
-//const GET_TEXT_SCRIPT = 'document.body.innerText.replace(/\\n|\\r|\\t/g, " ");';
-const GET_TEXT_SCRIPT = 'document.documentElement.innerText.replace(#delimiter_regex#, #replace_with#);';
-const GET_HTML_SCRIPT = 'document.documentElement.innerHTML.replace(#delimiter_regex#, #replace_with#);';
+function contentGetWords(match_regex, join_with) {
+  const regex_parts = match_regex.match(/\/(.*)\/(.*)/);
+  const regex = regex_parts ? new RegExp(regex_parts[1], regex_parts[2]) : new RegExp(match_regex, 'g');
+  return [...new Set(document.documentElement.innerText.match(regex))].sort().join(join_with);
+}
+
+function contentGetText(delimiter_regex, replace_with) {
+  const regex_parts = delimiter_regex.match(/\/(.*)\/(.*)/);
+  const regex = regex_parts ? new RegExp(regex_parts[1], regex_parts[2]) : new RegExp(delimiter_regex, 'g');
+  return document.documentElement.innerText.replace(regex, replace_with);
+}
+
+function contentGetHtml(delimiter_regex, replace_with) {
+  const regex_parts = delimiter_regex.match(/\/(.*)\/(.*)/);
+  const regex = regex_parts ? new RegExp(regex_parts[1], regex_parts[2]) : new RegExp(delimiter_regex, 'g');
+  return document.documentElement.innerHTML.replace(regex, replace_with);
+}
 
 
 class BrowserTabs {
@@ -50,7 +62,7 @@ class BrowserTabs {
     throw new Error('getActive is not implemented');
   }
 
-  runScript(tab_id, script, payload, onSuccess, onError) {
+  runScript(tab_id, scriptObj, payload, onSuccess, onError) {
     throw new Error('runScript is not implemented');
   }
 
@@ -113,8 +125,10 @@ class FirefoxTabs extends BrowserTabs {
     );
   }
 
-  runScript(tab_id, script, payload, onSuccess, onError) {
-    this._browser.tabs.executeScript(tab_id, {code: script}).then(
+  runScript(tab_id, scriptObj, payload, onSuccess, onError) {
+    const args = scriptObj.args.map(arg => JSON.stringify(arg)).join(', ');
+    const code = `(${scriptObj.func.toString()})(${args})`;
+    this._browser.tabs.executeScript(tab_id, {code: code}).then(
       (result) => onSuccess(result, payload),
       (error) => onError(error, payload)
     );
@@ -176,9 +190,11 @@ class ChromeTabs extends BrowserTabs {
     this._browser.tabs.query({active: true}, onSuccess);
   }
 
-  runScript(tab_id, script, payload, onSuccess, onError) {
+  runScript(tab_id, scriptObj, payload, onSuccess, onError) {
+    const args = scriptObj.args.map(arg => JSON.stringify(arg)).join(', ');
+    const code = `(${scriptObj.func.toString()})(${args})`;
     this._browser.tabs.executeScript(
-      tab_id, {code: script},
+      tab_id, {code: code},
       (result) => {
         // https://stackoverflow.com/a/45603880/258421
         let lastError = chrome.runtime.lastError;
@@ -406,21 +422,15 @@ function getActiveTabs() {
 }
 
 function getWordsScript(match_regex, join_with) {
-  return GET_WORDS_SCRIPT
-    .replace('#match_regex#', match_regex)
-    .replace('#join_with#', join_with);
+  return {func: contentGetWords, args: [match_regex, join_with]};
 }
 
 function getTextScript(delimiter_regex, replace_with) {
-  return GET_TEXT_SCRIPT
-    .replace('#delimiter_regex#', delimiter_regex)
-    .replace('#replace_with#', replace_with);
+  return {func: contentGetText, args: [delimiter_regex, replace_with]};
 }
 
 function getHtmlScript(delimiter_regex, replace_with) {
-  return GET_HTML_SCRIPT
-    .replace('#delimiter_regex#', delimiter_regex)
-    .replace('#replace_with#', replace_with);
+  return {func: contentGetHtml, args: [delimiter_regex, replace_with]};
 }
 
 function listOr(list, default_value) {
@@ -433,11 +443,11 @@ function listOr(list, default_value) {
 function getWordsFromTabs(tabs, match_regex, join_with) {
   var promises = [];
   console.log(`Getting words from tabs: ${tabs}`);
-  const script = getWordsScript(match_regex, join_with);
+  const scriptObj = getWordsScript(match_regex, join_with);
 
   for (let tab of tabs) {
     var promise = new Promise(
-      (resolve, reject) => browserTabs.runScript(tab.id, script, null,
+      (resolve, reject) => browserTabs.runScript(tab.id, scriptObj, null,
         (words, _payload) => {
           words = listOr(words, []);
           console.log(`Got ${words.length} words from another tab`);
@@ -467,25 +477,25 @@ function getWords(tab_id, match_regex, join_with) {
       (tabs) => getWordsFromTabs(tabs, match_regex, join_with),
     );
   } else {
-    const script = getWordsScript(match_regex, join_with);
-    console.log(`Getting words, running a script: ${script}`);
-    browserTabs.runScript(tab_id, script, null,
+    const scriptObj = getWordsScript(match_regex, join_with);
+    console.log(`Getting words, running a script: ${scriptObj.func.name}`);
+    browserTabs.runScript(tab_id, scriptObj, null,
       (words, _payload) => port.postMessage(listOr(words, [])),
-      (error, _payload) => console.log(`getWords: tab_id=${tab_id}, could not run script (${script})`),
+      (error, _payload) => console.log(`getWords: tab_id=${tab_id}, could not run script (${scriptObj.func.name})`),
     );
   }
 }
 
 function getTextOrHtmlFromTabs(tabs, scriptGetter, delimiter_regex, replace_with, onSuccess) {
   var promises = [];
-  const script = scriptGetter(delimiter_regex, replace_with)
-  console.log(`Getting text from tabs: ${tabs.length}, script (${script})`);
+  const scriptObj = scriptGetter(delimiter_regex, replace_with)
+  console.log(`Getting text from tabs: ${tabs.length}, script (${scriptObj.func.name})`);
 
   lines = [];
   for (let tab of tabs) {
     // console.log(`Processing tab ${tab.id}`);
     var promise = new Promise(
-      (resolve, reject) => browserTabs.runScript(tab.id, script, tab,
+      (resolve, reject) => browserTabs.runScript(tab.id, scriptObj, tab,
         (text, current_tab) => {
           // let as_text = JSON.stringify(text);
           // I don't know why, but an array of one item is sent here, so I take
