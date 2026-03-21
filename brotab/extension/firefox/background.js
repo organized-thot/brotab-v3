@@ -2,11 +2,70 @@
 On startup, connect to the "brotab_mediator" app.
 */
 
-//const GET_WORDS_SCRIPT = '[...new Set(document.body.innerText.match(/\\w+/g))].sort().join("\\n");';
-const GET_WORDS_SCRIPT = '[...new Set(document.documentElement.innerText.match(#match_regex#))].sort().join(#join_with#);';
-//const GET_TEXT_SCRIPT = 'document.body.innerText.replace(/\\n|\\r|\\t/g, " ");';
-const GET_TEXT_SCRIPT = 'document.documentElement.innerText.replace(#delimiter_regex#, #replace_with#);';
-const GET_HTML_SCRIPT = 'document.documentElement.innerHTML.replace(#delimiter_regex#, #replace_with#);';
+function getWordsTask(match_regex, join_with) {
+  const parseRegex = (s) => {
+    if (s.startsWith('/') && s.lastIndexOf('/') > 0) {
+      const lastSlash = s.lastIndexOf('/');
+      const pattern = s.substring(1, lastSlash);
+      const flags = s.substring(lastSlash + 1);
+      return new RegExp(pattern, flags);
+    }
+    return new RegExp(s, 'g');
+  };
+  const parseString = (s) => {
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      return s.substring(1, s.length - 1).replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t');
+    }
+    return s;
+  };
+  const regex = parseRegex(match_regex);
+  const joiner = parseString(join_with);
+  const text = document.documentElement.innerText;
+  const matches = text.match(regex);
+  return matches ? [...new Set(matches)].sort().join(joiner) : "";
+}
+
+function getTextTask(delimiter_regex, replace_with) {
+  const parseRegex = (s) => {
+    if (s.startsWith('/') && s.lastIndexOf('/') > 0) {
+      const lastSlash = s.lastIndexOf('/');
+      const pattern = s.substring(1, lastSlash);
+      const flags = s.substring(lastSlash + 1);
+      return new RegExp(pattern, flags);
+    }
+    return new RegExp(s, 'g');
+  };
+  const parseString = (s) => {
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      return s.substring(1, s.length - 1).replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t');
+    }
+    return s;
+  };
+  const regex = parseRegex(delimiter_regex);
+  const replacer = parseString(replace_with);
+  return document.documentElement.innerText.replace(regex, replacer);
+}
+
+function getHtmlTask(delimiter_regex, replace_with) {
+  const parseRegex = (s) => {
+    if (s.startsWith('/') && s.lastIndexOf('/') > 0) {
+      const lastSlash = s.lastIndexOf('/');
+      const pattern = s.substring(1, lastSlash);
+      const flags = s.substring(lastSlash + 1);
+      return new RegExp(pattern, flags);
+    }
+    return new RegExp(s, 'g');
+  };
+  const parseString = (s) => {
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      return s.substring(1, s.length - 1).replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t');
+    }
+    return s;
+  };
+  const regex = parseRegex(delimiter_regex);
+  const replacer = parseString(replace_with);
+  return document.documentElement.innerHTML.replace(regex, replacer);
+}
 
 
 class BrowserTabs {
@@ -50,7 +109,7 @@ class BrowserTabs {
     throw new Error('getActive is not implemented');
   }
 
-  runScript(tab_id, script, payload, onSuccess, onError) {
+  runScript(tab_id, func, args, payload, onSuccess, onError) {
     throw new Error('runScript is not implemented');
   }
 
@@ -113,8 +172,9 @@ class FirefoxTabs extends BrowserTabs {
     );
   }
 
-  runScript(tab_id, script, payload, onSuccess, onError) {
-    this._browser.tabs.executeScript(tab_id, {code: script}).then(
+  runScript(tab_id, func, args, payload, onSuccess, onError) {
+    const code = `(${func.toString()})(...${JSON.stringify(args)})`;
+    this._browser.tabs.executeScript(tab_id, {code: code}).then(
       (result) => onSuccess(result, payload),
       (error) => onError(error, payload)
     );
@@ -176,9 +236,10 @@ class ChromeTabs extends BrowserTabs {
     this._browser.tabs.query({active: true}, onSuccess);
   }
 
-  runScript(tab_id, script, payload, onSuccess, onError) {
+  runScript(tab_id, func, args, payload, onSuccess, onError) {
+    const code = `(${func.toString()})(...${JSON.stringify(args)})`;
     this._browser.tabs.executeScript(
-      tab_id, {code: script},
+      tab_id, {code: code},
       (result) => {
         // https://stackoverflow.com/a/45603880/258421
         let lastError = chrome.runtime.lastError;
@@ -405,24 +466,6 @@ function getActiveTabs() {
   });
 }
 
-function getWordsScript(match_regex, join_with) {
-  return GET_WORDS_SCRIPT
-    .replace('#match_regex#', match_regex)
-    .replace('#join_with#', join_with);
-}
-
-function getTextScript(delimiter_regex, replace_with) {
-  return GET_TEXT_SCRIPT
-    .replace('#delimiter_regex#', delimiter_regex)
-    .replace('#replace_with#', replace_with);
-}
-
-function getHtmlScript(delimiter_regex, replace_with) {
-  return GET_HTML_SCRIPT
-    .replace('#delimiter_regex#', delimiter_regex)
-    .replace('#replace_with#', replace_with);
-}
-
 function listOr(list, default_value) {
   if ((list.length == 1) && (list[0] == null)) {
     return default_value;
@@ -433,13 +476,15 @@ function listOr(list, default_value) {
 function getWordsFromTabs(tabs, match_regex, join_with) {
   var promises = [];
   console.log(`Getting words from tabs: ${tabs}`);
-  const script = getWordsScript(match_regex, join_with);
 
   for (let tab of tabs) {
     var promise = new Promise(
-      (resolve, reject) => browserTabs.runScript(tab.id, script, null,
+      (resolve, reject) => browserTabs.runScript(tab.id, getWordsTask, [match_regex, join_with], null,
         (words, _payload) => {
           words = listOr(words, []);
+          if (typeof words === 'string') {
+            words = words.split(join_with);
+          }
           console.log(`Got ${words.length} words from another tab`);
           resolve(words);
         },
@@ -467,25 +512,29 @@ function getWords(tab_id, match_regex, join_with) {
       (tabs) => getWordsFromTabs(tabs, match_regex, join_with),
     );
   } else {
-    const script = getWordsScript(match_regex, join_with);
-    console.log(`Getting words, running a script: ${script}`);
-    browserTabs.runScript(tab_id, script, null,
-      (words, _payload) => port.postMessage(listOr(words, [])),
-      (error, _payload) => console.log(`getWords: tab_id=${tab_id}, could not run script (${script})`),
+    console.log(`Getting words, running a script for tab ${tab_id}`);
+    browserTabs.runScript(tab_id, getWordsTask, [match_regex, join_with], null,
+      (words, _payload) => {
+        words = listOr(words, []);
+        if (typeof words === 'string') {
+          words = words.split(join_with);
+        }
+        port.postMessage(words);
+      },
+      (error, _payload) => console.log(`getWords: tab_id=${tab_id}, could not run script`),
     );
   }
 }
 
-function getTextOrHtmlFromTabs(tabs, scriptGetter, delimiter_regex, replace_with, onSuccess) {
+function getTextOrHtmlFromTabs(tabs, taskFunc, delimiter_regex, replace_with, onSuccess) {
   var promises = [];
-  const script = scriptGetter(delimiter_regex, replace_with)
-  console.log(`Getting text from tabs: ${tabs.length}, script (${script})`);
+  console.log(`Getting text from tabs: ${tabs.length}`);
 
   lines = [];
   for (let tab of tabs) {
     // console.log(`Processing tab ${tab.id}`);
     var promise = new Promise(
-      (resolve, reject) => browserTabs.runScript(tab.id, script, tab,
+      (resolve, reject) => browserTabs.runScript(tab.id, taskFunc, [delimiter_regex, replace_with], tab,
         (text, current_tab) => {
           // let as_text = JSON.stringify(text);
           // I don't know why, but an array of one item is sent here, so I take
@@ -531,7 +580,7 @@ function getTextOnRunScriptSuccess(all_results) {
 function getTextOnListSuccess(tabs, delimiter_regex, replace_with) {
   // Make sure tabs are sorted by their index within a window
   tabs.sort(compareWindowIdTabId);
-  getTextOrHtmlFromTabs(tabs, getTextScript, delimiter_regex, replace_with, getTextOnRunScriptSuccess);
+  getTextOrHtmlFromTabs(tabs, getTextTask, delimiter_regex, replace_with, getTextOnRunScriptSuccess);
 }
 
 function getText(delimiter_regex, replace_with) {
@@ -543,7 +592,7 @@ function getText(delimiter_regex, replace_with) {
 function getHtmlOnListSuccess(tabs, delimiter_regex, replace_with) {
   // Make sure tabs are sorted by their index within a window
   tabs.sort(compareWindowIdTabId);
-  getTextOrHtmlFromTabs(tabs, getHtmlScript, delimiter_regex, replace_with, getTextOnRunScriptSuccess);
+  getTextOrHtmlFromTabs(tabs, getHtmlTask, delimiter_regex, replace_with, getTextOnRunScriptSuccess);
 }
 
 function getHtml(delimiter_regex, replace_with) {
