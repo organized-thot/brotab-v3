@@ -454,15 +454,19 @@ class MultipleMediatorsAPI(object):
         return result
 
     def get_text(self, args, delimiter_regex, replace_with):
-        tabs = []
-        for api in self.ready_apis:
-            tabs.extend(self._get_text_or_html(api, api.get_text, args,
-                                               delimiter_regex, replace_with))
+        functions = [partial(self._get_text_or_html, api, api.get_text, args,
+                             delimiter_regex, replace_with)
+                     for api in self.ready_apis]
+        if not functions:
+            return []
+        tabs = sum(call_parallel(functions), [])
         return tabs
 
     def get_html(self, args, delimiter_regex, replace_with):
-        tabs = []
-        for api in self.ready_apis:
-            tabs.extend(self._get_text_or_html(api, api.get_html, args,
-                                               delimiter_regex, replace_with))
+        functions = [partial(self._get_text_or_html, api, api.get_html, args,
+                             delimiter_regex, replace_with)
+                     for api in self.ready_apis]
+        if not functions:
+            return []
+        tabs = sum(call_parallel(functions), [])
         return tabs
