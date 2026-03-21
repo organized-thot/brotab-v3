@@ -7,7 +7,7 @@ from typing import Callable
 
 # from psutil import pid_exists
 
-from brotab.mediator.log import disable_logging
+from brotab.mediator.log import configure_logging
 from brotab.mediator.log import mediator_logger
 
 
@@ -29,7 +29,7 @@ class Runner:
 
     def here(self) -> None:
         mediator_logger.info('Started mediator process, pid=%s', os.getpid())
-        disable_logging()
+        configure_logging()
         return self._serve()
 
     def in_thread(self) -> Thread:
