@@ -788,6 +788,7 @@ def run_commands(args):
 
 
 def main():
+    brotab_logger.info('Starting brotab')
     exit(run_commands(sys.argv[1:]))
 
 

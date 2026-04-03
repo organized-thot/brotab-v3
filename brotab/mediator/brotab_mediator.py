@@ -13,6 +13,7 @@ from brotab.inout import is_port_accepting_connections
 from brotab.mediator import sig
 from brotab.mediator.const import DEFAULT_SHUTDOWN_POLL_INTERVAL
 from brotab.mediator.http_server import MediatorHttpServer
+from brotab.mediator.log import configure_logging
 from brotab.mediator.log import disable_click_echo
 from brotab.mediator.log import mediator_logger
 from brotab.mediator.remote_api import default_remote_api
@@ -36,7 +37,6 @@ from brotab.mediator.transport import default_transport
 #       make sure this threaded reader and server reader are mutually exclusive.
 # TODO: all commands should be synchronous and should only terminate after
 #       the action has been actually executed in the browser.
-# TODO: logs from main and mediator should go into different files
 # TODO: bt html may cause "Uncaught (in promise) Error: Message length exceeded maximum allowed length."
 
 
@@ -64,6 +64,7 @@ def blacklist_loggers():
 
 
 def mediator_main():
+    configure_logging()
     monkeypatch_socket_bind_allow_port_reuse()
     disable_click_echo()
 
