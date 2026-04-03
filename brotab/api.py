@@ -425,14 +425,28 @@ class MultipleMediatorsAPI(object):
         client = self._get_api_by_prefix(prefix)
         return client.open_urls(urls, window_id)
 
+    def _get_words_safe(self, api, tab_ids, match_regex, join_with):
+        try:
+            return api.get_words(tab_ids, match_regex, join_with)
+        except ValueError as e:
+            print("Cannot decode JSON: %s: %s" % (api, e), file=sys.stderr)
+            logger.error("Cannot decode JSON: %s: %s" % (api, e))
+        except URLError as e:
+            print("Cannot access API %s: %s" % (api, e), file=sys.stderr)
+            logger.error("Cannot access API %s: %s" % (api, e))
+        except Exception as e:
+            logger.error("Unknown exception: %s %s" % (api, e))
+        return []
+
     def get_words(self, tab_ids, match_regex, join_with):
+        functions = [partial(self._get_words_safe, api, tab_ids, match_regex, join_with)
+                     for api in self.ready_apis]
+        if not functions:
+            return []
+
         words = set()
-        import time
-        for api in self.ready_apis:
-            start = time.time()
-            words |= set(api.get_words(tab_ids, match_regex, join_with))
-            delta = time.time() - start
-            # print('DELTA', delta, file=sys.stderr)
+        for result in call_parallel(functions):
+            words |= set(result)
         return sorted(list(words))
 
     def _get_text_or_html(self, api, getter, args, delimiter_regex, replace_with):
@@ -454,15 +468,17 @@ class MultipleMediatorsAPI(object):
         return result
 
     def get_text(self, args, delimiter_regex, replace_with):
-        tabs = []
-        for api in self.ready_apis:
-            tabs.extend(self._get_text_or_html(api, api.get_text, args,
-                                               delimiter_regex, replace_with))
-        return tabs
+        functions = [partial(self._get_text_or_html, api, api.get_text, args,
+                             delimiter_regex, replace_with)
+                     for api in self.ready_apis]
+        if not functions:
+            return []
+        return sum(call_parallel(functions), [])
 
     def get_html(self, args, delimiter_regex, replace_with):
-        tabs = []
-        for api in self.ready_apis:
-            tabs.extend(self._get_text_or_html(api, api.get_html, args,
-                                               delimiter_regex, replace_with))
-        return tabs
+        functions = [partial(self._get_text_or_html, api, api.get_html, args,
+                             delimiter_regex, replace_with)
+                     for api in self.ready_apis]
+        if not functions:
+            return []
+        return sum(call_parallel(functions), [])
