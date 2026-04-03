@@ -1,5 +1,5 @@
 import logging
-import logging.handlers
+from logging.handlers import RotatingFileHandler
 from traceback import format_stack
 
 from brotab.files import in_temp_dir
@@ -12,7 +12,7 @@ def _init_logger(tag, filename: str):
 
     log = logging.getLogger('brotab')
     log.setLevel(logging.DEBUG)
-    handler = logging.handlers.RotatingFileHandler(
+    handler = RotatingFileHandler(
         filename=filename,
         maxBytes=MAX_LOG_SIZE,
         backupCount=LOG_BACKUP_COUNT,
